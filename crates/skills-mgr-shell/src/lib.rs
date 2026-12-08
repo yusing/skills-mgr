@@ -29,6 +29,12 @@ pub trait Builtins {
         Ok(())
     }
 
+    /// Whether reached external commands may run. Returning `false` rejects
+    /// external execution with `io::ErrorKind::Unsupported` before PATH lookup.
+    fn allow_external(&self) -> bool {
+        true
+    }
+
     /// Override reached external commands, after expansion and PATH resolution.
     fn external(
         &self,
@@ -291,6 +297,9 @@ impl Evaluator<'_> {
     }
 
     fn external(&self, name: &str, args: &[String], output: &mut Output<'_>) -> io::Result<i32> {
+        if !self.builtins.allow_external() {
+            return Err(unsupported("external commands"));
+        }
         let Some(executable) = self.executable(name)? else {
             return Ok(127);
         };
@@ -657,5 +666,63 @@ mod tests {
             evaluate("cd && [[ $PWD == ~ ]]", &cwd, &cwd, &mut ()).unwrap(),
             0
         );
+    }
+
+    #[test]
+    fn no_external_mode_evaluates_in_process_and_rejects_reached_commands() {
+        struct NoExternal {
+            vars: Vec<(&'static str, String)>,
+        }
+        impl Builtins for NoExternal {
+            fn contains(&self, _: &str) -> bool {
+                false
+            }
+            fn run(&mut self, _: &Path, _: &str, _: &[String]) -> io::Result<i32> {
+                Err(unsupported("unregistered builtin"))
+            }
+            fn variable(&self, name: &str) -> Option<std::ffi::OsString> {
+                self.vars
+                    .iter()
+                    .find(|(k, _)| *k == name)
+                    .map(|(_, v)| v.into())
+            }
+            fn allow_external(&self) -> bool {
+                false
+            }
+        }
+
+        let cwd = env::current_dir().unwrap();
+        let mut builtins = NoExternal {
+            vars: vec![
+                ("CLAUDECODE", String::new()),
+                ("HC_TERMINAL_ID", "t1".into()),
+            ],
+        };
+        assert_eq!(
+            evaluate(r#"[ -z "${CLAUDECODE:-}" ]"#, &cwd, &cwd, &mut builtins).unwrap(),
+            0
+        );
+        assert_eq!(
+            evaluate(
+                r#"[ -n "${HC_TERMINAL_ID:-}" ] || non_existent_cmd"#,
+                &cwd,
+                &cwd,
+                &mut builtins
+            )
+            .unwrap(),
+            0
+        );
+        assert_eq!(
+            evaluate("true || ./never-run", &cwd, &cwd, &mut builtins).unwrap(),
+            0
+        );
+        for expr in [
+            "false || ./never-run",
+            "non_existent_cmd",
+            "echo $(./never-run)",
+        ] {
+            let err = evaluate(expr, &cwd, &cwd, &mut builtins).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::Unsupported, "{expr}: {err}");
+        }
     }
 }

@@ -1242,6 +1242,24 @@ fn list_xml_matches_the_rust_reader_without_bash_on_path() {
         .unwrap();
     assert!(output.status.success(), "{output:?}");
     assert!(String::from_utf8_lossy(&output.stdout).contains("name=\"example\""));
+
+    fs::write(
+        project.join(".skills-mgr.json"),
+        r#"{"schema_revision":3,"skills":{"example":{"enabled":"[ -z \"${CLAUDECODE:-}\" ] && (cd sub && command -v probe)"}}}"#,
+    )
+    .unwrap();
+    let get = cli()
+        .args(["get", "example"])
+        .current_dir(&project)
+        .env("HOME", &home)
+        .env("XDG_CACHE_HOME", home.join("cache"))
+        .env("CODEX_HOME", home.join(".codex"))
+        .env_remove("CLAUDECODE")
+        .env("PATH", "bin")
+        .output()
+        .unwrap();
+    assert!(get.status.success(), "{get:?}");
+    assert_eq!(get.stdout, b"Body\n");
 }
 
 #[cfg(target_os = "linux")]

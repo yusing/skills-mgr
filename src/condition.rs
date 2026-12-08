@@ -24,18 +24,7 @@ impl Conditions {
         manager: &SkillsManager,
         expr: &str,
     ) -> io::Result<Option<bool>> {
-        if self.catalog {
-            return catalog::evaluate(self, manager, expr).map(Some);
-        }
-        let Ok(program) =
-            brush_parser::Parser::new(expr.as_bytes(), &Default::default()).parse_program()
-        else {
-            return Ok(None);
-        };
-        let [list] = program.complete_commands.as_slice() else {
-            return Ok(None);
-        };
-        self.list(manager, list, true)
+        catalog::evaluate(self, manager, expr)
     }
 
     fn list(

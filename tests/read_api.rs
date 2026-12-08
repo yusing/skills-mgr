@@ -326,7 +326,7 @@ fn native_conditions_use_current_project_evidence_and_shell_boolean_order() {
         "lang $(touch unexpected)",
         "lang ts; touch unexpected",
         "lang *",
-        "lang \"$NAME\"",
+        "lang ts > unexpected",
     ] {
         f.condition(expr);
         assert!(matches!(
@@ -406,17 +406,36 @@ fn xml_evaluates_conditions_from_the_project_without_a_shell_wrapper() {
         assert!(!invoked.exists(), "{expr}");
     }
 
-    f.condition("./probe 0");
-    assert!(f.manager.is_enabled().unwrap());
-    assert!(matches!(
-        f.manager.list(),
-        Err(Error::UnsupportedCondition(_))
-    ));
-    assert!(matches!(
-        f.manager.get("managed"),
-        Err(Error::UnsupportedCondition(_))
-    ));
-    assert!(!invoked.exists());
+    for (expr, expected) in [
+        ("lang rust || ./probe 0", true),
+        ("command -v ./probe", true),
+        (r#"[[ -f Cargo.toml && "$HOME" != "$PWD" ]]"#, true),
+        ("cd sub && test -f nested && ! lang rust", true),
+    ] {
+        f.assert_condition(expr, expected);
+        assert!(!invoked.exists(), "{expr}");
+    }
+
+    for expr in [
+        "./probe 0",
+        "lang go || ./probe 0",
+        "[[ $(./probe 0) == main ]]",
+    ] {
+        f.condition(expr);
+        assert!(f.manager.is_enabled().unwrap());
+        assert!(
+            matches!(f.manager.list(), Err(Error::UnsupportedCondition(_))),
+            "{expr}"
+        );
+        assert!(
+            matches!(
+                f.manager.get("managed"),
+                Err(Error::UnsupportedCondition(_))
+            ),
+            "{expr}"
+        );
+        assert!(!invoked.exists(), "{expr}");
+    }
 
     for (expr, visible) in [
         ("[[ $(./probe 2) == main ]]", true),
@@ -456,6 +475,100 @@ fn xml_evaluates_conditions_from_the_project_without_a_shell_wrapper() {
         fs::read_to_string(sub.join("invoked")).unwrap().trim_end(),
         sub.to_str().unwrap()
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn structured_reads_evaluate_env_tests_and_command_v_without_spawning() {
+    use std::{collections::HashMap, os::unix::fs::PermissionsExt, sync::Arc};
+
+    struct EnvAuthority {
+        vars: HashMap<&'static str, String>,
+        denied: Option<PathBuf>,
+    }
+    impl skills_mgr::QueryAuthority for EnvAuthority {
+        fn variable(&self, name: &str) -> Option<std::ffi::OsString> {
+            self.vars.get(name).map(Into::into)
+        }
+        fn check_read(&self, path: &std::path::Path) -> std::io::Result<()> {
+            if self.denied.as_deref() == Some(path) {
+                return Err(std::io::ErrorKind::PermissionDenied.into());
+            }
+            Ok(())
+        }
+        fn execute(
+            &self,
+            _: &std::path::Path,
+            _: &std::path::Path,
+            _: &[String],
+            _: bool,
+        ) -> std::io::Result<(i32, Vec<u8>)> {
+            panic!("structured reads must not invoke external commands");
+        }
+    }
+
+    let f = Fixture::new();
+    f.skill("home/.skills-mgr/skills/managed", "managed", "Managed\n");
+    let bin = f.temp.path().join("bin");
+    let witness = f.temp.path().join("executed");
+    let hc = f.write(
+        "bin/hc",
+        format!("#!/bin/sh\ntouch {}\n", witness.display()),
+    );
+    fs::set_permissions(&hc, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let manager_with = |vars: &[(&'static str, String)], denied: Option<PathBuf>| {
+        SkillsManager::new(
+            f.temp.path().join("project"),
+            f.temp.path().join("home"),
+            f.temp.path().join("cache"),
+        )
+        .with_authority(Arc::new(EnvAuthority {
+            vars: vars.iter().cloned().collect(),
+            denied,
+        }))
+    };
+
+    f.condition(r#"[ -z "${CLAUDECODE:-}" ]"#);
+    assert_eq!(
+        manager_with(&[], None).get("managed").unwrap(),
+        b"Managed\n"
+    );
+    assert_eq!(
+        manager_with(&[("CLAUDECODE", String::new())], None)
+            .list()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(matches!(
+        manager_with(&[("CLAUDECODE", "1".into())], None).get("managed"),
+        Err(Error::NotEnabled(_))
+    ));
+
+    f.condition(r#"[ -n "${HC_TERMINAL_ID:-}" ] || command -v hc || command -v herdr-core"#);
+    assert_eq!(
+        manager_with(&[("HC_TERMINAL_ID", "t1".into())], None)
+            .get("managed")
+            .unwrap(),
+        b"Managed\n"
+    );
+    assert_eq!(
+        manager_with(&[("PATH", bin.to_string_lossy().into_owned())], None)
+            .get("managed")
+            .unwrap(),
+        b"Managed\n"
+    );
+    assert!(matches!(
+        manager_with(&[("PATH", String::new())], None).get("managed"),
+        Err(Error::NotEnabled(_))
+    ));
+    assert!(matches!(
+        manager_with(&[("PATH", bin.to_string_lossy().into_owned())], Some(hc.clone()))
+            .get("managed"),
+        Err(Error::Condition { source, .. }) if source.kind() == std::io::ErrorKind::PermissionDenied
+    ));
+    assert!(!witness.exists());
 }
 
 #[test]

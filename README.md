@@ -125,16 +125,16 @@ inference, including grouped reference paths, or pass a slice of harnesses to
 filter explicitly. `get("name/path")` reads a reference or other skill file, and
 `get_lines("name", 1..=40)` reads an inclusive range of the served body.
 
-Conditional selections using [`lang`, `tooling`, and `has_dependency`](#conditional-expressions)
-are evaluated natively, for example `lang ts && (tooling pnpm || tooling bun)`.
-Use literal arguments, quoting version expressions such as `'>=2 && <3'`.
-The crate supports `!`, parentheses, short-circuiting `&&` and `||`, and
-`[ "$PWD" == "$HOME" ]` to test whether the project is the configured home.
-A pipeline (`|`) of predicates uses the **last** predicate’s result; use `||`
-to match any predicate. For structured reads, external commands and other
-unsupported syntax return `UnsupportedCondition`. In contrast, `list_xml`
-evaluates the same [selection expressions](#conditional-expressions) as
-`skills-mgr list`, including reached external commands. Grok's process-only
+Conditional selections share the in-process `skills-mgr-shell` evaluator for
+[`lang`, `tooling`, `has_dependency`](#conditional-expressions), `if`,
+`test`/`[`/`[[`, `command -v`, `cd`, `~`, and `${VAR:-default}` expansions,
+with short-circuiting `&&` and `||`. A pipeline (`|`) of project predicates
+uses the **last** predicate’s result; use `||` to match any predicate.
+Structured reads (`list`, `list_for`, `get`, `get_lines`) never spawn
+processes: reaching an external command or unsupported syntax returns
+`UnsupportedCondition`. In contrast, `list_xml` evaluates the same
+[selection expressions](#conditional-expressions) as `skills-mgr list`,
+including reached external commands. Grok's process-only
 native catalog is not queried. If a cached skill has a stale local edit,
 its original description remains visible in `list` and `get` returns an error
 for the manifest.
@@ -517,8 +517,8 @@ when a repository should share its selection.
 > Review `.skills-mgr.json` before running the CLI or using the Rust XML
 > catalog in an untrusted repository.
 
-`skills-mgr list` and Rust's `list_xml` use the same in-process evaluator in
-the project directory. An expression that finishes with status `0` enables a
+`skills-mgr list` and Rust's read API share the same in-process evaluator in
+the project directory (structured reads disallow reached external commands). An expression that finishes with status `0` enables a
 skill, `1` disables it, and any other status is an error. Boolean operators
 short-circuit, and `command -v herdr` checks whether `herdr` is available without
 running it. A reached external command, including one inside `$(...)`, runs

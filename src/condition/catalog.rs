@@ -10,18 +10,22 @@ pub(super) fn evaluate(
     conditions: &mut Conditions,
     manager: &SkillsManager,
     expression: &str,
-) -> io::Result<bool> {
+) -> io::Result<Option<bool>> {
+    let allow_external = conditions.catalog;
     let cwd = std::path::absolute(&manager.project)?;
     let mut builtins = ProjectPredicates {
         initial_cwd: &cwd,
         conditions,
         manager,
+        allow_external,
         local: None,
     };
-    match skills_mgr_shell::evaluate(expression, &cwd, &manager.home, &mut builtins)? {
-        0 => Ok(true),
-        1 => Ok(false),
-        status => Err(io::Error::other(format!("status {status}"))),
+    match skills_mgr_shell::evaluate(expression, &cwd, &manager.home, &mut builtins) {
+        Ok(0) => Ok(Some(true)),
+        Ok(1) => Ok(Some(false)),
+        Ok(status) => Err(io::Error::other(format!("status {status}"))),
+        Err(error) if !allow_external && error.kind() == io::ErrorKind::Unsupported => Ok(None),
+        Err(error) => Err(error),
     }
 }
 
@@ -29,6 +33,7 @@ struct ProjectPredicates<'a> {
     initial_cwd: &'a Path,
     conditions: &'a mut Conditions,
     manager: &'a SkillsManager,
+    allow_external: bool,
     local: Option<(SkillsManager, Conditions)>,
 }
 
@@ -68,6 +73,10 @@ impl Builtins for ProjectPredicates<'_> {
             .authority
             .as_ref()
             .map_or(Ok(()), |authority| authority.check_read(path))
+    }
+
+    fn allow_external(&self) -> bool {
+        self.allow_external
     }
 
     fn external(
