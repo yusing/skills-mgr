@@ -190,7 +190,7 @@ pub(super) fn set_enabled(
             .map_err(|err| format!("invalid selection condition: {err}"))?;
     }
     let _guard = managed_lock(manager)?;
-    let skill = catalog::discover(manager, &[], Some(name))?.remove(name);
+    let skill = catalog::discover(manager, Some(name))?.remove(name);
     let missing_key = expected
         .filter(|(path, key)| path.as_os_str().is_empty() && !key.is_empty())
         .map(|(_, key)| key);

@@ -82,7 +82,7 @@ pub(super) fn inspect(out: &mut impl Write, args: &[OsString]) -> Result<()> {
         warnings,
         error,
     };
-    let mut files = catalog::discover(&manager, &[], Some(&name))?
+    let mut files = catalog::discover(&manager, Some(&name))?
         .into_values()
         .map(|skill| (skill, false))
         .collect::<Vec<_>>();

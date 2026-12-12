@@ -100,7 +100,7 @@ pub(in crate::cli) fn sync(out: &mut impl Write, args: &[OsString]) -> Result<()
                 || selection::evaluate(&mut conditions, &manager, name, effective, false)?;
             if fetch {
                 if !known.contains_key(name)
-                    && let Some(owner) = catalog::discover(&manager, &[], Some(name))?.remove(name)
+                    && let Some(owner) = catalog::discover(&manager, Some(name))?.remove(name)
                     && owner.remote_key.as_deref() != Some(&reference.key())
                 {
                     return Err(format!(

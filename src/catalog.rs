@@ -41,12 +41,7 @@ impl Source {
     fn visible_to(self, harnesses: &[Harness]) -> bool {
         let harness = match self {
             Self::Native(harness) => harness,
-            Self::CodexDirectory | Self::Admin | Self::Bundled | Self::CodexPlugin => {
-                Harness::Codex
-            }
-            Self::ClaudePlugin => Harness::Claude,
-            #[cfg(feature = "cli-support")]
-            Self::GrokPlugin | Self::GrokBundled => Harness::Grok,
+            Self::CodexDirectory => Harness::Codex,
             _ => return true,
         };
         harnesses.iter().all(|active| *active == harness)
@@ -128,7 +123,7 @@ fn list_harnesses(
     let mut visible = std::collections::BTreeSet::new();
     for harness in harnesses.iter().copied() {
         if harness != Harness::Claude || !serves_claude {
-            visible.extend(native_visible(manager, Some(harness))?.into_keys());
+            visible.extend(native_visible(manager, harness)?.into_keys());
         }
     }
     let mut listed = BTreeMap::new();
@@ -322,12 +317,8 @@ fn reference_files(
 }
 
 #[cfg(feature = "cli-support")]
-pub fn discover(
-    manager: &SkillsManager,
-    harnesses: &[Harness],
-    name: Option<&str>,
-) -> Result<BTreeMap<String, Skill>> {
-    discover_with_selection(manager, harnesses, name, &mut None)
+pub fn discover(manager: &SkillsManager, name: Option<&str>) -> Result<BTreeMap<String, Skill>> {
+    discover_with_selection(manager, &[], name, &mut None)
 }
 
 #[cfg(all(feature = "cli-support", unix))]
@@ -583,15 +574,12 @@ impl<'a> Discovery<'a> {
     }
 }
 
-fn native_visible(
-    manager: &SkillsManager,
-    harness: Option<Harness>,
-) -> Result<BTreeMap<String, Skill>> {
+fn native_visible(manager: &SkillsManager, harness: Harness) -> Result<BTreeMap<String, Skill>> {
     let mut native = Discovery::new(None, manager);
     let project = &manager.project;
     let home = &manager.home;
     match harness {
-        Some(Harness::Claude) => {
+        Harness::Claude => {
             native.root(
                 &project.join(".claude/skills"),
                 Source::Native(Harness::Claude),
@@ -603,7 +591,7 @@ fn native_visible(
                 false,
             )?;
         }
-        Some(Harness::Grok) => {
+        Harness::Grok => {
             for kind in [".grok", ".agents"].into_iter().chain(
                 (!std::env::var("GROK_CLAUDE_SKILLS_ENABLED")
                     .is_ok_and(|v| v.eq_ignore_ascii_case("false")))
@@ -621,7 +609,7 @@ fn native_visible(
                 )?;
             }
         }
-        Some(Harness::Codex) => {
+        Harness::Codex => {
             native.root(
                 &project.join(".codex/skills"),
                 Source::Native(Harness::Codex),
@@ -634,7 +622,6 @@ fn native_visible(
             )?;
             native.codex_extras(manager)?;
         }
-        None => {}
     }
     Ok(native.skills)
 }

@@ -264,7 +264,7 @@ pub(super) fn check(out: &mut impl Write, args: &[OsString]) -> Result<()> {
 
 pub(super) fn complete(out: &mut impl Write, enabled_only: bool) -> Result<()> {
     let manager = current_manager()?;
-    let skills = catalog::discover(&manager, &[], None)?;
+    let skills = catalog::discover(&manager, None)?;
     let mut selected = enabled_only
         .then(|| Selections::load(&manager))
         .transpose()?;

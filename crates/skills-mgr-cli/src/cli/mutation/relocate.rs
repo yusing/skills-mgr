@@ -43,7 +43,7 @@ pub(in crate::cli) fn relocate(
     path: &Path,
 ) -> Result<bool> {
     let _guard = managed_lock(manager)?;
-    let skill = catalog::discover(manager, &[], Some(name))?
+    let skill = catalog::discover(manager, Some(name))?
         .remove(name)
         .ok_or_else(|| format!("skill {name:?} was not discovered"))?;
     if skill.manifest_path() != path {

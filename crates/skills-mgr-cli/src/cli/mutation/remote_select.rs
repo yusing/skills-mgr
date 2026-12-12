@@ -21,7 +21,7 @@ pub(in crate::cli) fn toggle_remote(
     let key = reference.key();
     let _managed = managed_lock(manager)?;
     let mut write = SelectionWrite::open(manager, scope)?;
-    let discovered = catalog::discover(manager, &[], Some(name))?.remove(name);
+    let discovered = catalog::discover(manager, Some(name))?.remove(name);
     if let Some(skill) = discovered.as_ref()
         && skill.remote_key.as_deref() != Some(&key)
     {

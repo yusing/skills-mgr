@@ -90,7 +90,7 @@ pub(in crate::cli) fn prepare_edit(
     name: &str,
     draft: &Path,
 ) -> Result<(PathBuf, [u8; 32])> {
-    let skill = catalog::discover(manager, &[], Some(name))?
+    let skill = catalog::discover(manager, Some(name))?
         .remove(name)
         .ok_or_else(|| format!("skill {name:?} was not discovered"))?;
     let path = skill.manifest_path();
@@ -142,7 +142,7 @@ fn edit_local(
     metadata: &Metadata,
 ) -> Result<()> {
     let _guard = managed_lock(manager)?;
-    let skill = catalog::discover(manager, &[], Some(name))?
+    let skill = catalog::discover(manager, Some(name))?
         .remove(name)
         .ok_or_else(|| format!("skill {name:?} was not discovered"))?;
     if let Some(key) = &skill.remote_key {
@@ -161,7 +161,7 @@ fn edit_local(
     let renamed = name != metadata.name;
     if renamed
         && let Some(owner) =
-            catalog::discover(manager, &[], Some(&metadata.name))?.remove(&metadata.name)
+            catalog::discover(manager, Some(&metadata.name))?.remove(&metadata.name)
     {
         return Err(format!(
             "skill name {:?} is already owned by {}",
@@ -203,7 +203,7 @@ pub(in crate::cli) fn toggle_invocation(
     owner: &Path,
 ) -> Result<bool> {
     let _guard = managed_lock(manager)?;
-    let skill = catalog::discover(manager, &[], Some(name))?
+    let skill = catalog::discover(manager, Some(name))?
         .remove(name)
         .ok_or_else(|| format!("skill {name:?} was not discovered"))?;
     if let Some(key) = &skill.remote_key {

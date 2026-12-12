@@ -66,7 +66,7 @@ pub(in crate::cli) fn install(out: &mut impl Write, mut args: &[OsString]) -> Re
     let _store = store.lock()?;
     let current = store.find(&reference)?;
     let key = reference.key();
-    if let Some(existing) = catalog::discover(&manager, &[], Some(&name))?.remove(&name)
+    if let Some(existing) = catalog::discover(&manager, Some(&name))?.remove(&name)
         && existing.remote_key.as_ref() != Some(&key)
     {
         return Err(format!(

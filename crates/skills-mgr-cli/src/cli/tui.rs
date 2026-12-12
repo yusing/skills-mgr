@@ -115,7 +115,7 @@ pub(super) fn dispatch(out: &mut impl Write) -> Result<()> {
         } => {
             let manager = current_manager()?;
             let scope = Scope::new(&manager, global)?;
-            let skills = catalog::discover(&manager, &[], None)?;
+            let skills = catalog::discover(&manager, None)?;
             let changed = mutation::set_enabled(
                 &manager,
                 &scope,
@@ -386,7 +386,7 @@ fn snapshot(out: &mut impl Write, manager: &SkillsManager, global: bool) -> Resu
 }
 
 fn build_snapshot(manager: &SkillsManager, global: bool, include_native: bool) -> Result<Snapshot> {
-    let skills = catalog::discover(manager, &[], None)?;
+    let skills = catalog::discover(manager, None)?;
     let global_lock = selection::global_path(manager)?
         .as_deref()
         .map(selection::load)

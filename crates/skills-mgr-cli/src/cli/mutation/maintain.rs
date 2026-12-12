@@ -33,7 +33,7 @@ pub(in crate::cli) fn repair_managed(manager: &SkillsManager, log: &mut impl Wri
         if !scope.global {
             let _project = selection_lock(manager, &scope.selection_dir)?;
             let project = selection::load(&scope.selection_dir.join(selection::LOCK_NAME))?;
-            let installed = catalog::discover(manager, &[], None)?;
+            let installed = catalog::discover(manager, None)?;
             repair_scope(installed, &scope, &project, &global)?;
         }
         Ok::<_, Box<dyn std::error::Error>>(())
