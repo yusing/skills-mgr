@@ -311,10 +311,7 @@ struct Row {
     name: String,
     description: String,
     path: PathBuf,
-    root: PathBuf,
-    entry_path: PathBuf,
     source: &'static str,
-    editable: bool,
     remote_key: String,
     disable_model_invocation: bool,
     plugin: String,
@@ -327,21 +324,20 @@ struct Row {
 
 impl Row {
     fn from_skill(manager: &SkillsManager, skill: Skill, content_missing: bool) -> Result<Self> {
-        let description = if content_missing {
-            skill.metadata.description.clone()
+        let (description, path) = if content_missing {
+            (skill.metadata.description, PathBuf::new())
         } else {
-            skill.description(manager)?.into_owned()
+            (
+                skill.description(manager)?.into_owned(),
+                skill.manifest_path(),
+            )
         };
-        let path = skill.manifest_path();
         let native = skill.native.unwrap_or_default();
-        let mut row = Row {
+        Ok(Self {
             name: skill.metadata.name,
             description,
             path,
-            root: skill.root,
-            entry_path: skill.entry_path,
             source: skill.source.label(),
-            editable: skill.source.editable(),
             remote_key: skill.remote_key.unwrap_or_default(),
             disable_model_invocation: skill.metadata.hide,
             plugin: native.plugin,
@@ -350,14 +346,7 @@ impl Row {
             compatibility_status: native.compatibility_status,
             external_enabled: native.enabled,
             content_missing,
-        };
-        if content_missing {
-            row.path.clear();
-            row.root.clear();
-            row.entry_path.clear();
-            row.editable = false;
-        }
-        Ok(row)
+        })
     }
 }
 

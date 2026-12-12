@@ -32,10 +32,7 @@ type discoveredSkill struct {
 	Name                   string
 	Description            string
 	Path                   string
-	Root                   string
-	EntryPath              string
 	Source                 string
-	Editable               bool
 	RemoteKey              string
 	DisableModelInvocation bool
 	Plugin                 string
