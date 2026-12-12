@@ -2,15 +2,17 @@
 
 ## CTR-SYNC-001 — Selection identity and orchestration
 
-`lock.go` owns the executable `.skills-mgr.json` schema and compatibility
-decoding. Its structured skill selection embeds the existing remote reference
-shape owned and validated by `remote_skill.go`; it must not derive identity
-from a mutable catalog search or duplicate provider-specific parsing. During a
-revision-1 rewrite, the manager matches selected skill names directly to the
-canonical store records; normal discovery precedence must not suppress remote
-identity reconstruction. Project-selected identities retain explicit
-enablement, while globally inherited identities are written without an enabled
-override.
+[`src/selection.rs`](../../src/selection.rs) decodes `.skills-mgr.json` and
+handles earlier schema revisions. Each selection can embed a `RemoteRef`
+defined and validated in [`src/remote.rs`](../../src/remote.rs). The manager
+must not derive identity from a mutable catalog search or duplicate
+provider-specific parsing.
+
+During a revision-1 rewrite, the manager matches selected skill names
+directly to the canonical store records. Normal discovery precedence must
+not suppress remote identity reconstruction. Project-selected identities
+retain explicit enablement, while globally inherited identities are written
+without an enabled override.
 
 The `sync` command first matches project and inherited global skill names to
 remote identities in the global selection and canonical persisted records,
