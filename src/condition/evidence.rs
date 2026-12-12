@@ -201,10 +201,15 @@ impl Evidence {
         let mut tracked = HashSet::new();
         let mut rules = Vec::new();
         let mut ignored = false;
-        if let Some((root, git, index)) = repository(&project) {
+        if let Some(repo) = repository(&project)
+            && let Some(index) = {
+                admit(&repo.index)?;
+                read_index(&repo.index)
+            }
+        {
             for entry in index.entries() {
                 let rel = gix_path::from_bstr(entry.path(&index)).map_err(io::Error::other)?;
-                let path = root.join(rel);
+                let path = repo.root.join(rel);
                 if path.starts_with(&project) {
                     for path in path.ancestors().take_while(|p| p.starts_with(&project)) {
                         if !tracked.insert(path.to_owned()) {
@@ -213,10 +218,12 @@ impl Evidence {
                     }
                 }
             }
-            admit(&git.join("index"))?;
-            admit(&git.join("info/exclude"))?;
-            load_rules(&mut rules, &root, &git.join("info/exclude"))?;
-            let ancestors: Vec<_> = project.ancestors().take_while(|p| *p != root).collect();
+            admit(&repo.exclude)?;
+            load_rules(&mut rules, &repo.root, &repo.exclude)?;
+            let ancestors: Vec<_> = project
+                .ancestors()
+                .take_while(|p| *p != repo.root)
+                .collect();
             for dir in ancestors.into_iter().rev() {
                 let parent = dir.parent().unwrap();
                 admit(&parent.join(".gitignore"))?;
@@ -287,7 +294,13 @@ impl Evidence {
     }
 }
 
-fn repository(project: &Path) -> Option<(PathBuf, PathBuf, gix_index::File)> {
+struct Repository {
+    root: PathBuf,
+    index: PathBuf,
+    exclude: PathBuf,
+}
+
+fn repository(project: &Path) -> Option<Repository> {
     let (git, root) = gix_discover::upwards(project)
         .ok()?
         .0
@@ -297,12 +310,17 @@ fn repository(project: &Path) -> Option<(PathBuf, PathBuf, gix_index::File)> {
         .transpose()
         .ok()?
         .unwrap_or_else(|| git.clone());
-    let index = [gix_hash::Kind::Sha1, gix_hash::Kind::Sha256]
+    Some(Repository {
+        root,
+        index: git.join("index"),
+        exclude: common.join("info/exclude"),
+    })
+}
+
+fn read_index(path: &Path) -> Option<gix_index::File> {
+    [gix_hash::Kind::Sha1, gix_hash::Kind::Sha256]
         .into_iter()
-        .find_map(|kind| {
-            gix_index::File::at_or_default(git.join("index"), kind, false, Default::default()).ok()
-        })?;
-    Some((root, common, index))
+        .find_map(|kind| gix_index::File::at_or_default(path, kind, false, Default::default()).ok())
 }
 
 fn load_rules(rules: &mut Vec<Gitignore>, dir: &Path, path: &Path) -> io::Result<()> {

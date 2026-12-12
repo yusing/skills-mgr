@@ -58,6 +58,21 @@ impl Fixture {
         )
     }
 
+    fn git(&self, dir: &str, args: &[&str]) {
+        let output = std::process::Command::new("git")
+            .current_dir(self.temp.path().join(dir))
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", self.temp.path().join("no-config"))
+            .env_remove("GIT_CONFIG_COUNT")
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .env_remove("GIT_INDEX_FILE")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "git {args:?}: {output:?}");
+    }
+
     fn names(&self) -> Vec<String> {
         self.manager
             .list()
@@ -636,20 +651,8 @@ fn native_scan_honors_parent_ignores_excludes_and_tracked_exceptions() {
         r#"{"dependencies":{"tracked":"2"}}"#,
     );
     f.write("project/excluded.rs", "");
-    let git = |args: &[&str]| {
-        assert!(
-            std::process::Command::new("git")
-                .current_dir(f.temp.path())
-                .env("GIT_CONFIG_NOSYSTEM", "1")
-                .env("GIT_CONFIG_GLOBAL", f.temp.path().join("no-config"))
-                .args(args)
-                .status()
-                .unwrap()
-                .success()
-        );
-    };
-    git(&["init", "-q"]);
-    git(&["add", "-f", "project/hidden/package.json"]);
+    f.git(".", &["init", "-q"]);
+    f.git(".", &["add", "-f", "project/hidden/package.json"]);
     f.assert_condition(
         "lang ts && lang node && has_dependency tracked && ! tooling pnpm && ! lang go",
         true,
@@ -892,7 +895,7 @@ fn strict_discovery_does_not_replace_denied_manifest_with_an_alternate() {
         "project/.skills-mgr.json",
         r#"{"schema_revision":1,"skills":{"shared":true}}"#,
     );
-    fs::set_permissions(&preferred, fs::Permissions::from_mode(0)).unwrap();
+    fs::set_permissions(&preferred, fs::Permissions::from_mode(0o000)).unwrap();
     if fs::File::open(&preferred).is_ok() {
         return; // Privileged users can still read mode-000 files.
     }
@@ -910,28 +913,89 @@ fn strict_discovery_does_not_replace_denied_manifest_with_an_alternate() {
     assert_eq!(strict.get("shared").unwrap(), b"Alternate");
 }
 
+struct Authority {
+    denied: PathBuf,
+}
+impl skills_mgr::QueryAuthority for Authority {
+    fn check_read(&self, path: &std::path::Path) -> std::io::Result<()> {
+        if path == self.denied || path.canonicalize().is_ok_and(|p| p == self.denied) {
+            return Err(std::io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(())
+    }
+    fn execute(
+        &self,
+        _cwd: &std::path::Path,
+        _command: &std::path::Path,
+        _: &[String],
+        _: bool,
+    ) -> std::io::Result<(i32, Vec<u8>)> {
+        Err(std::io::ErrorKind::PermissionDenied.into())
+    }
+}
+
+#[test]
+fn conditions_admit_the_worktree_index_and_shared_excludes() {
+    let f = Fixture::new();
+    f.git(".", &["init", "-q", "main"]);
+    f.git(
+        "main",
+        &[
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "commit",
+            "--allow-empty",
+            "-qm",
+            "base",
+        ],
+    );
+    f.git("main", &["worktree", "add", "-q", "--detach", "../project"]);
+    f.write("main/.git/info/exclude", "*.rs\n*.go\n");
+    f.write("project/tracked.rs", "");
+    f.write("project/ignored.go", "");
+    f.git("project", &["add", "-f", "tracked.rs"]);
+    f.skill("home/.skills-mgr/skills/managed", "managed", "Managed\n");
+    f.condition("lang rust && ! lang go");
+
+    let root = f.temp.path().canonicalize().unwrap();
+    let git = root.join("main/.git");
+    let index = git.join("worktrees/project/index");
+    let reader = |project: &str, denied: PathBuf| {
+        SkillsManager::new(root.join(project), root.join("home"), root.join("cache"))
+            .with_authority(std::sync::Arc::new(Authority { denied }))
+    };
+    let allowed = reader("project", git.join("index"));
+    assert_eq!(allowed.get("managed").unwrap(), b"Managed\n");
+    assert!(
+        allowed
+            .list_xml(&[Harness::Codex])
+            .unwrap()
+            .contains("name=\"managed\"")
+    );
+
+    for denied in [
+        reader("main", git.join("index")),
+        reader("project", git.join("info/exclude")),
+        reader("project", index.clone()),
+    ] {
+        assert!(matches!(
+            denied.get("managed"),
+            Err(Error::Condition { source, .. }) if source.kind() == std::io::ErrorKind::PermissionDenied
+        ));
+    }
+
+    // A denied index must be reported even when Git cannot parse it.
+    fs::write(&index, b"invalid").unwrap();
+    assert!(matches!(
+        reader("project", index).list_xml(&[Harness::Codex]),
+        Err(Error::Condition { source, .. }) if source.kind() == std::io::ErrorKind::PermissionDenied
+    ));
+}
+
 #[test]
 fn caller_admission_precedes_missing_roots_and_reached_catalog_commands() {
-    struct Authority {
-        denied: PathBuf,
-    }
-    impl skills_mgr::QueryAuthority for Authority {
-        fn check_read(&self, path: &std::path::Path) -> std::io::Result<()> {
-            if path == self.denied {
-                return Err(std::io::ErrorKind::PermissionDenied.into());
-            }
-            Ok(())
-        }
-        fn execute(
-            &self,
-            _cwd: &std::path::Path,
-            _command: &std::path::Path,
-            _: &[String],
-            _: bool,
-        ) -> std::io::Result<(i32, Vec<u8>)> {
-            Err(std::io::ErrorKind::PermissionDenied.into())
-        }
-    }
     let f = Fixture::new();
     f.skill("home/.agents/skills/alternate", "shared", "Alternate");
     f.write(
