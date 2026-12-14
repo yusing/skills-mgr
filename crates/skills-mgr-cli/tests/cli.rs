@@ -609,17 +609,15 @@ fn repository_lifecycle_preserves_selection_and_exclusions() {
     fs::create_dir(&malformed).unwrap();
     fs::write(malformed.join("not-json"), b"malformed override").unwrap();
     fs::remove_dir_all(&content).unwrap();
+    let key = entry_path.file_stem().unwrap().to_str().unwrap();
+    let exclusions = manager.join(format!("skills/.remote-patches/{key}.exclude"));
+    assert!(exclusions.is_file());
     let uninstalled = run(&["uninstall", "-g", "alpha"]);
     assert!(uninstalled.status.success(), "{uninstalled:?}");
     assert_eq!(uninstalled.stdout, b"Uninstalled alpha\n");
     assert!(!entry_path.exists());
     assert!(!malformed.exists());
-    let key = entry_path.file_stem().unwrap().to_str().unwrap();
-    assert!(
-        !manager
-            .join(format!(".remote-patches/{key}.exclude"))
-            .exists()
-    );
+    assert!(!exclusions.exists());
     assert!(
         !home
             .join(".claude/skills/alpha/.skills-mgr-placeholder")
