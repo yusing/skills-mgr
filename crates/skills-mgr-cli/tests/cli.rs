@@ -109,7 +109,7 @@ fn set_updates_the_selected_layer_and_owned_placeholders_without_go() {
     fs::create_dir_all(&claude_skills).unwrap();
     fs::write(claude_skills.join("SKILL.md"), "Unowned notes").unwrap();
     let before = fs::read(&project_selection).unwrap();
-    let collision = run(&project, &["set", "alpha", "inherit"]);
+    let collision = run(&project, &["set", "alpha", "true"]);
     assert!(!collision.status.success(), "{collision:?}");
     assert!(!agent_skills.exists());
     assert_eq!(fs::read(&project_selection).unwrap(), before);
@@ -125,8 +125,20 @@ fn set_updates_the_selected_layer_and_owned_placeholders_without_go() {
             .get("alpha")
             .is_none()
     );
-    assert!(agent_skills.join("SKILL.md").is_file());
-    assert!(claude_skills.join("SKILL.md").is_file());
+    // Inheriting leaves advertising to the global placeholders, as
+    // background repair does for the project layer.
+    let inherited = || {
+        assert!(!agent_skills.join("SKILL.md").exists());
+        assert!(!claude_skills.join("SKILL.md").exists());
+        assert!(home.path().join(".agents/skills/alpha/SKILL.md").is_file());
+    };
+    inherited();
+    let cache = home.path().join("cache/skills-mgr");
+    fs::create_dir_all(&cache).unwrap();
+    seed_registry_topics(&cache);
+    let repaired = run(&project, &["refresh-runner"]);
+    assert!(repaired.status.success(), "{repaired:?}");
+    inherited();
     assert_eq!(run(&project, &["get", "alpha"]).stdout, b"A body.\n");
     assert_eq!(
         fs::read_to_string(skill.join("SKILL.md")).unwrap(),

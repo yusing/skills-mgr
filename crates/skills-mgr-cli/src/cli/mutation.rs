@@ -260,6 +260,8 @@ pub(super) fn set_enabled(
     entry.enabled = desired;
     let effective = entry.enabled.as_ref().or(inherited);
     let enabled = effective.map(wants_placeholder);
+    // Placeholders follow this layer's own entry; an inherited global value
+    // is already advertised by the global placeholders under $HOME.
     let placeholders = if let Some(skill) = skill.as_ref()
         && matches!(skill.source, Source::Managed | Source::Remote(_))
     {
@@ -267,7 +269,7 @@ pub(super) fn set_enabled(
             scope.placeholder_base,
             name,
             &skill.metadata.description,
-            enabled.unwrap_or(false),
+            entry.enabled.as_ref().is_some_and(wants_placeholder),
         )?)
     } else {
         None

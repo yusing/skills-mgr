@@ -668,6 +668,8 @@ Enabling a skill from either store writes a stub `SKILL.md` under
 harness offers its name as a slash command. The stub sets
 `disable-model-invocation: true`, so the model never sees it; `list` remains
 the only model-facing view. Disabling removes the stub and keeps the content.
+A project stub follows only the project's own entry: a project that inherits
+relies on the global stub under `$HOME`.
 
 ### Reproducing a Selection Elsewhere
 
