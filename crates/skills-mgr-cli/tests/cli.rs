@@ -696,6 +696,32 @@ fn repository_lifecycle_preserves_selection_and_exclusions() {
     let record: serde_json::Value =
         serde_json::from_slice(&fs::read(record_path).unwrap()).unwrap();
     fs::remove_dir_all(cache.join(record["content"].as_str().unwrap())).unwrap();
+    let listed = tui_request(
+        remote_cli(),
+        serde_json::json!({"op":"snapshot", "global":false}),
+    );
+    assert!(listed.status.success(), "{listed:?}");
+    let snapshot: serde_json::Value = serde_json::from_slice(&listed.stdout).unwrap();
+    let rows = snapshot["Skills"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["Name"] == "alpha")
+        .collect::<Vec<_>>();
+    assert_eq!(rows.len(), 1, "{snapshot}");
+    assert_eq!(rows[0]["RemoteKey"], key);
+    assert_eq!(rows[0]["Path"], "");
+    assert_eq!(rows[0]["ContentMissing"], true);
+    let inspected = run(&["inspect", "alpha"]);
+    assert!(inspected.status.success(), "{inspected:?}");
+    let report: serde_json::Value = serde_json::from_slice(&inspected.stdout).unwrap();
+    assert!(report["resolved"].is_null(), "{report}");
+    assert_eq!(report["candidates"][0]["remote_key"], key);
+    assert_eq!(report["candidates"][0]["content_missing"], true);
+    assert_eq!(
+        report["error"],
+        "skill \"alpha\" has missing cached content; run skills-mgr sync"
+    );
     let missing = tui_request(
         remote_cli(),
         serde_json::json!({
