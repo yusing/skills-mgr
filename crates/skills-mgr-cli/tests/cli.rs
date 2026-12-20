@@ -1017,6 +1017,114 @@ fn help_and_fish_completion_do_not_need_a_companion() {
     assert!(fish.stderr.is_empty());
 }
 
+#[cfg(unix)]
+#[test]
+fn sync_continues_past_failed_remote_skill_and_publishes_healthy_skills() {
+    use std::fs;
+
+    let scratch = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let manager = home.path().join(".skills-mgr");
+    let repo = scratch.path().join("fixture/beta-repo");
+    fs::create_dir_all(&manager).unwrap();
+    fs::create_dir_all(repo.join("skills/beta")).unwrap();
+    fs::write(
+        repo.join("skills/beta/SKILL.md"),
+        "---\nname: beta\ndescription: Healthy skill\n---\nHealthy body.\n",
+    )
+    .unwrap();
+    for args in [
+        &["init", "-q"][..],
+        &["config", "user.name", "Test"][..],
+        &["config", "user.email", "test@example.com"][..],
+        &["add", "."][..],
+        &["commit", "-qm", "init"][..],
+    ] {
+        let status = Command::new("git")
+            .args(args)
+            .current_dir(&repo)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?} failed");
+    }
+
+    let config = serde_json::json!({
+        "schema_revision": 3,
+        "skills": {
+            "alpha": {
+                "enabled": true,
+                "remote": {
+                    "provider": "repository",
+                    "id": "https://github.com/fixture/missing-repo#alpha",
+                    "name": "alpha",
+                    "locator": "https://github.com/fixture/missing-repo"
+                }
+            },
+            "beta": {
+                "enabled": true,
+                "remote": {
+                    "provider": "repository",
+                    "id": "https://github.com/fixture/beta-repo#beta",
+                    "name": "beta",
+                    "locator": "https://github.com/fixture/beta-repo"
+                }
+            }
+        }
+    });
+    fs::write(
+        manager.join(".skills-mgr.json"),
+        serde_json::to_vec(&config).unwrap(),
+    )
+    .unwrap();
+
+    let missing = scratch.path().join("fixture/missing-repo");
+    let run = |args: &[&str]| {
+        cli()
+            .args(args)
+            .current_dir(home.path())
+            .env("HOME", home.path())
+            .env("XDG_CACHE_HOME", scratch.path().join("cache"))
+            .env("GIT_CONFIG_COUNT", "3")
+            .env(
+                "GIT_CONFIG_KEY_0",
+                format!("url.file://{}.insteadOf", repo.display()),
+            )
+            .env(
+                "GIT_CONFIG_VALUE_0",
+                "https://github.com/fixture/beta-repo.git",
+            )
+            .env(
+                "GIT_CONFIG_KEY_1",
+                format!("url.file://{}.insteadOf", missing.display()),
+            )
+            .env(
+                "GIT_CONFIG_VALUE_1",
+                "https://github.com/fixture/missing-repo.git",
+            )
+            .env("GIT_CONFIG_KEY_2", "protocol.file.allow")
+            .env("GIT_CONFIG_VALUE_2", "always")
+            .output()
+            .unwrap()
+    };
+
+    let synced = run(&["sync"]);
+    let stderr = String::from_utf8_lossy(&synced.stderr);
+    assert!(!synced.status.success(), "{synced:?}");
+    assert_eq!(synced.stdout, b"beta\n", "stderr={stderr}");
+    assert!(stderr.contains("sync remote skill \"alpha\""), "{stderr}");
+    assert!(
+        home.path()
+            .join(".claude/skills/beta/.skills-mgr-placeholder")
+            .exists(),
+        "healthy remote skill placeholder should be published despite sibling failure"
+    );
+    let fetched = run(&["get", "beta"]);
+    assert!(fetched.status.success(), "{fetched:?}");
+    assert_eq!(fetched.stdout, b"Healthy body.\n");
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn info_reports_paths_without_moving_the_legacy_selection() {

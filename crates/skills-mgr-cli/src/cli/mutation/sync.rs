@@ -74,7 +74,7 @@ pub(in crate::cli) fn sync(out: &mut impl Write, args: &[OsString]) -> Result<()
     for lock in [&layer, &global] {
         names.extend(
             lock.iter()
-                .filter_map(|(name, entry)| entry.remote.as_ref().map(|_| name)),
+                .filter_map(|(name, entry)| entry.remote.as_ref().map(|_| name.clone())),
         );
     }
     if names.is_empty() {
@@ -82,7 +82,9 @@ pub(in crate::cli) fn sync(out: &mut impl Write, args: &[OsString]) -> Result<()
     }
     let mut plans = Vec::new();
     let mut conditions = Conditions::default();
-    for name in names {
+    let mut failures = Vec::new();
+    for name in &names {
+        cancel::check()?;
         let result = (|| -> Result<()> {
             cancel::check()?;
             let project_entry = layer.get(name);
@@ -130,7 +132,18 @@ pub(in crate::cli) fn sync(out: &mut impl Write, args: &[OsString]) -> Result<()
             }
             Ok(())
         })();
-        result.map_err(|err| format!("sync remote skill {name:?}: {err}"))?;
+        if let Err(err) = result {
+            cancel::check()?;
+            match original.get(name) {
+                Some(entry) => {
+                    layer.insert(name.clone(), entry.clone());
+                }
+                None => {
+                    layer.remove(name);
+                }
+            }
+            failures.push(format!("sync remote skill {name:?}: {err}"));
+        }
     }
 
     // Network work does not hold selection locks. Commit only if both layers
@@ -155,5 +168,9 @@ pub(in crate::cli) fn sync(out: &mut impl Write, args: &[OsString]) -> Result<()
             write.publish(true)?;
         }
         Ok(())
-    })
+    })?;
+    if !failures.is_empty() {
+        return Err(failures.join("\n").into());
+    }
+    Ok(())
 }

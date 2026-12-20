@@ -22,8 +22,8 @@ use crate::{
 
 use super::{Result, exclusion::Exclusion};
 
-pub(super) const MAX_FILES: usize = 4096;
-pub(super) const MAX_BYTES: usize = 64 * 1024 * 1024;
+pub(super) const MAX_FILES: usize = 8192;
+pub(super) const MAX_BYTES: usize = 256 * 1024 * 1024;
 const MAX_MANIFESTS: usize = 1024;
 const MAX_MANIFEST_BYTES: u64 = 32 * 1024 * 1024;
 
