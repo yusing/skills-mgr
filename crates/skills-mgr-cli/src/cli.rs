@@ -93,7 +93,18 @@ fn dispatch(args: &[OsString], out: &mut impl Write) -> Result<()> {
         #[cfg(unix)]
         [command, args @ ..] if command == "uninstall" => mutation::uninstall(out, args),
         #[cfg(unix)]
-        [command] if command == "refresh-runner" => refresh::run(&current_manager()?),
+        [command] if command == "refresh-runner" => refresh::run(&current_manager()?, false),
+        #[cfg(unix)]
+        [command, flag] if command == "refresh-runner" && flag == "--foreground" => {
+            refresh::run(&current_manager()?, true)
+        }
+        #[cfg(unix)]
+        [command, mode, flag]
+            if command == "refresh-runner" && mode == "--foreground" && flag == "--help" =>
+        {
+            writeln!(out, "Usage: skills-mgr refresh-runner --foreground")?;
+            Ok(())
+        }
         [command] if command == "__tui" => tui::dispatch(out),
         [command, args @ ..] if command == "__selection-predicate" => read::predicate(args),
         [command, kind]

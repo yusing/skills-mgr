@@ -615,6 +615,42 @@ fn repository_lifecycle_preserves_selection_and_exclusions() {
     assert!(!content.join("examples/demo.md").exists());
     assert_eq!(fs::read(&global).unwrap(), before_global);
     fs::rename(&repo, scratch.path().join("unavailable")).unwrap();
+    // A due refresh with an unavailable remote emits its diagnostic to the
+    // actual foreground command output, without touching the historical log.
+    let completed_record = fs::read(&entry_path).unwrap();
+    let mut stale_again: serde_json::Value = serde_json::from_slice(&completed_record).unwrap();
+    stale_again["fetchedAt"] = serde_json::json!("2020-01-01T00:00:00Z");
+    fs::write(&entry_path, serde_json::to_vec(&stale_again).unwrap()).unwrap();
+    let log_path = cache.parent().unwrap().join("refresh.log");
+    fs::write(&log_path, b"historical diagnostic\n").unwrap();
+    let capability = run(&["refresh-runner", "--foreground", "--help"]);
+    assert!(capability.status.success(), "{capability:?}");
+    assert_eq!(
+        capability.stdout,
+        b"Usage: skills-mgr refresh-runner --foreground\n"
+    );
+    assert!(capability.stderr.is_empty());
+    assert_eq!(fs::read(&log_path).unwrap(), b"historical diagnostic\n");
+    let result = run(&["refresh-runner", "--foreground"]);
+    assert!(result.status.success(), "{result:?}");
+    assert!(result.stdout.is_empty(), "{result:?}");
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("refresh remote skill \"alpha\":"),
+        "{result:?}"
+    );
+    assert_eq!(fs::read(&log_path).unwrap(), b"historical diagnostic\n");
+    let lock = fs::File::options()
+        .read(true)
+        .write(true)
+        .open(cache.parent().unwrap().join("refresh.lock"))
+        .unwrap();
+    lock.lock().unwrap();
+    let skipped = run(&["refresh-runner", "--foreground"]);
+    assert!(skipped.status.success(), "{skipped:?}");
+    assert_eq!(skipped.stderr, b"refresh already running; skipped\n");
+    assert_eq!(fs::read(&log_path).unwrap(), b"historical diagnostic\n");
+    drop(lock);
+    fs::write(&entry_path, completed_record).unwrap();
     assert_eq!(run(&["sync"]).stdout, b"alpha\n");
 
     let malformed = entry_path.with_extension("override");

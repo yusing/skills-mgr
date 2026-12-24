@@ -74,7 +74,7 @@ pub(super) fn maybe_start(manager: &SkillsManager) {
     }
 }
 
-pub(super) fn run(manager: &SkillsManager) -> Result<()> {
+pub(super) fn run(manager: &SkillsManager, foreground: bool) -> Result<()> {
     cancel::install()?;
     let root = root(manager);
     let lock = match env::var_os(INHERITED_LOCK) {
@@ -82,9 +82,18 @@ pub(super) fn run(manager: &SkillsManager) -> Result<()> {
         None => try_lock(&root)?,
     };
     let Some(_lock) = lock else {
+        if foreground {
+            writeln!(io::stderr().lock(), "refresh already running; skipped")?;
+        }
         return Ok(());
     };
-    let mut log = open_log(&root)?;
+    // The synchronous caller consumes these diagnostics directly. Detached
+    // refreshes keep their existing bounded diagnostic file and descriptor.
+    let mut log: Box<dyn Write> = if foreground {
+        Box::new(io::stderr().lock())
+    } else {
+        Box::new(open_log(&root)?)
+    };
     mutation::repair_managed(manager, &mut log);
     cancel::check()?;
     if let Err(error) = registry::refresh_topics(manager, Timestamp::now()) {

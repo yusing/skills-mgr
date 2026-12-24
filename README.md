@@ -697,6 +697,11 @@ installed remote skills older than three hours, and repairs manager-home
 placeholders. It never downloads new skills. Failures go to `refresh.log` in
 the user cache `skills-mgr` directory.
 
+Scheduled foreground consumers can invoke `skills-mgr refresh-runner --foreground`
+to receive the same diagnostic lines directly on stderr, without writing or
+reading that log file. The refresh lock, cache freshness, and exit status semantics
+are unchanged; if the lock is busy, the command reports a skipped refresh.
+
 Set `SKILLS_MGR_NO_REFRESH=1` on an invocation to suppress this background
 runner. This does not disable selection expressions or
 other foreground effects such as migration of a legacy global selection.
